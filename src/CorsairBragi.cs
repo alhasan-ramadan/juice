@@ -68,7 +68,9 @@ static class CorsairBragi
                     if ((mask & (1 << index)) != 0 && ReadDevice(session, serial, index) is { } reading)
                         readings.Add(reading);
             }
-            else if (ReadDevice(session, serial, 0) is { Percent: not null } wired)
+            // Nur ein Kabelgerät lehnt die Frage nach Funkgeräten ab. Bleibt die Antwort bloß aus, kann es auch ein
+            // Empfänger sein, und der meldet für sich selbst feste 100 %.
+            else if (session.Refused && !IsReceiver(serial) && ReadDevice(session, serial, 0) is { Percent: not null } wired)
             {
                 readings.Add(wired);
             }
@@ -78,7 +80,7 @@ static class CorsairBragi
 
     /// <summary>Werte aus den Meldungen der Geräte, für die Zeit, in der iCUE oder SignalRGB laufen.</summary>
     public static List<DeviceReading> FromNotifications() =>
-        notified.Where(n => n.Value.Level is not null)
+        notified.Where(n => n.Value.Level is not null && !IsReceiverId(IdOf(n.Key)))
             .Select(n => new DeviceReading(IdOf(n.Key), NameOf(n.Key), "Funk", Percent(n.Value.Level!.Value),
                 StateOf(n.Value.Status), MeasuredAt: n.Value.At, Kind: KindOf(n.Key)))
             .ToList();
@@ -183,6 +185,14 @@ static class CorsairBragi
         return usbDevice?[(usbDevice.LastIndexOf('\\') + 1)..];
     }
 
+    /// <summary>Ein Empfänger ist, wer schon einmal ein Funkgerät (Platz 1..7) hatte.</summary>
+    static bool IsReceiver(string serial) =>
+        productIds.Keys.Any(k => k.StartsWith(serial + ":") && !k.EndsWith(":0"));
+
+    /// <summary>Steht die Geräte-ID für einen Empfänger selbst statt für ein Gerät mit Akku?</summary>
+    public static bool IsReceiverId(string id) =>
+        id.StartsWith("corsair-") && id.EndsWith("-0") && IsReceiver(id["corsair-".Length..^2]);
+
     static string IdOf(string key) => "corsair-" + key.Replace(':', '-');
 
     static string NameOf(string key) =>
@@ -255,9 +265,13 @@ static class CorsairBragi
             return new Session(new FileStream(handle, FileAccess.ReadWrite, 0, isAsync: true), inputLength, outputLength);
         }
 
+        /// <summary>Hat das Gerät die letzte Anfrage mit einem Fehlerstatus beantwortet (statt gar nicht)?</summary>
+        public bool Refused { get; private set; }
+
         /// <summary>Liest eine Eigenschaft; null bei Fehlerstatus oder ohne Antwort.</summary>
         public int? Get(int index, ushort property)
         {
+            Refused = false;
             var request = new byte[outputLength];
             request[1] = (byte)(0x08 | index);
             request[2] = CmdGetProperty;
@@ -281,7 +295,10 @@ static class CorsairBragi
                 }
                 // Andere Pakete (z. B. Ereignismeldungen des Geräts) überspringen.
                 if (read >= 8 && reply[1] == index && reply[2] == CmdGetProperty)
-                    return reply[3] == 0 ? reply[4] | (reply[5] << 8) | (reply[6] << 16) | (reply[7] << 24) : null;
+                {
+                    Refused = reply[3] != 0;
+                    return Refused ? null : reply[4] | (reply[5] << 8) | (reply[6] << 16) | (reply[7] << 24);
+                }
             }
             return null;
         }

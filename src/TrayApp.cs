@@ -62,6 +62,7 @@ sealed class TrayApp : ApplicationContext
         placeholder.Icon = IconRenderer.Render(null, IconTone.Stale, DeviceKind.Other);
         placeholder.Text = "JUICE: suche Geräte …";
         placeholder.Visible = true;
+        history.Forget(CorsairBragi.IsReceiverId);
         RestoreSlots();
 
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
@@ -216,7 +217,8 @@ sealed class TrayApp : ApplicationContext
         {
             if (!File.Exists(StateFile) || JsonSerializer.Deserialize<List<SavedReading>>(File.ReadAllText(StateFile)) is not { } saved)
                 return;
-            foreach (var s in saved)
+            // Ältere Versionen konnten den Corsair-Empfänger selbst als Gerät speichern.
+            foreach (var s in saved.Where(s => !CorsairBragi.IsReceiverId(s.Id)))
             {
                 var slot = new Slot(NewIcon(), new DeviceReading(s.Id, s.Name, s.Source, s.Percent, s.State, Kind: s.Kind))
                 {

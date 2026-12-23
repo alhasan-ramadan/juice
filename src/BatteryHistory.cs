@@ -80,6 +80,13 @@ sealed class BatteryHistory
         dirty = true;
     }
 
+    /// <summary>Verwirft den Verlauf aller Geräte, auf die die Bedingung zutrifft.</summary>
+    public void Forget(Func<string, bool> match)
+    {
+        foreach (var id in devices.Keys.Where(match).ToList())
+            dirty |= devices.Remove(id);
+    }
+
     /// <summary>Restlaufzeit bei laufendem PC, null solange zu wenig gemessen ist.</summary>
     public TimeSpan? Remaining(string id, int percent)
     {
