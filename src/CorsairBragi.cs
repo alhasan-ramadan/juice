@@ -88,15 +88,19 @@ static class CorsairBragi
     /// <summary>Startet Lese-Threads für neu angeschlossene Melde-Schnittstellen.</summary>
     public static void RefreshListeners()
     {
-        foreach (var (path, caps) in Interfaces(NotifyUsage))
+        // Zwei Timer rufen das auf; ohne Sperre könnte dieselbe Schnittstelle zwei Lese-Threads bekommen.
+        lock (listeners)
         {
-            if (listeners.TryGetValue(path, out var running) && running.IsAlive)
-                continue;
-            if (ReceiverSerial(path) is not { } serial)
-                continue;
-            var thread = new Thread(() => Listen(path, serial, caps.InputReportByteLength)) { IsBackground = true, Name = "Corsair " + serial };
-            listeners[path] = thread;
-            thread.Start();
+            foreach (var (path, caps) in Interfaces(NotifyUsage))
+            {
+                if (listeners.TryGetValue(path, out var running) && running.IsAlive)
+                    continue;
+                if (ReceiverSerial(path) is not { } serial)
+                    continue;
+                var thread = new Thread(() => Listen(path, serial, caps.InputReportByteLength)) { IsBackground = true, Name = "Corsair " + serial };
+                listeners[path] = thread;
+                thread.Start();
+            }
         }
     }
 
@@ -123,6 +127,11 @@ static class CorsairBragi
         catch (IOException)
         {
             // Empfänger abgezogen; RefreshListeners startet beim Wiederkommen neu.
+        }
+        catch (Exception ex)
+        {
+            // Ein Fehler in einem Lese-Thread würde sonst das ganze Programm beenden.
+            Log.Write($"Corsair {serial}: {ex.GetType().Name}: {ex.Message}");
         }
         finally
         {
@@ -227,18 +236,8 @@ static class CorsairBragi
         return new();
     }
 
-    static void SaveProductIds()
-    {
-        try
-        {
-            Directory.CreateDirectory(Settings.Folder);
-            File.WriteAllText(ProductIdFile, JsonSerializer.Serialize(productIds.ToDictionary(p => p.Key, p => p.Value)));
-        }
-        catch (IOException)
-        {
-            // Nur für den Gerätenamen beim nächsten Start.
-        }
-    }
+    static void SaveProductIds() =>
+        DataFile.TryWrite(ProductIdFile, JsonSerializer.Serialize(productIds.ToDictionary(p => p.Key, p => p.Value)));
 
     sealed class Session : IDisposable
     {
@@ -277,7 +276,15 @@ static class CorsairBragi
             request[2] = CmdGetProperty;
             request[3] = (byte)(property & 0xFF);
             request[4] = (byte)(property >> 8);
-            stream.Write(request, 0, request.Length);
+            try
+            {
+                using var timeout = new CancellationTokenSource(ReplyTimeout);
+                stream.WriteAsync(request.AsMemory(), timeout.Token).AsTask().GetAwaiter().GetResult();
+            }
+            catch (OperationCanceledException)
+            {
+                return null;
+            }
 
             var deadline = DateTime.UtcNow + ReplyTimeout;
             var reply = new byte[inputLength];

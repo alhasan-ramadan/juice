@@ -13,6 +13,7 @@ sealed class TrayApp : ApplicationContext
     const int CriticalThreshold = 10;
     const int RearmAbove = 25;
     static readonly TimeSpan Interval = TimeSpan.FromMinutes(2);
+    static readonly TimeSpan SaveInterval = TimeSpan.FromMinutes(15);
 
     readonly Settings settings = Settings.Load();
     readonly BatteryHistory history = BatteryHistory.Load();
@@ -23,14 +24,15 @@ sealed class TrayApp : ApplicationContext
     readonly Dictionary<string, Slot> slots = [];
     List<DeviceReading> withoutBattery = [];
     string? corsairBlockedBy;
-    string savedState = "";
-    bool polling;
+    string savedState = "", savedValues = "";
+    long savedAt;
+    bool polling, pollAgain;
 
     static readonly string StateFile = Path.Combine(Settings.Folder, "letzte-werte.json");
 
     /// <summary>Letzter Stand eines Geräts, damit es nach einem Neustart gleich (grau) wieder da ist.</summary>
     sealed record SavedReading(string Id, string Name, string Source, int Percent, ChargeState State, DateTime MeasuredAt,
-        DeviceKind Kind = DeviceKind.Other);
+        DeviceKind Kind = DeviceKind.Other, bool WarnedLow = false, bool WarnedCritical = false);
 
     sealed class Slot(NotifyIcon icon, DeviceReading reading)
     {
@@ -115,16 +117,28 @@ sealed class TrayApp : ApplicationContext
 
     async Task RefreshAsync()
     {
+        // Kommt während einer Abfrage ein neuer Wert an, danach gleich noch einmal abfragen.
         if (polling)
+        {
+            pollAgain = true;
             return;
+        }
         polling = true;
         try
         {
-            Apply(await Task.Run(Poller.Poll));
-        }
-        catch (Exception ex)
-        {
-            Log.Write($"Abfrage fehlgeschlagen: {ex}");
+            do
+            {
+                pollAgain = false;
+                try
+                {
+                    Apply(await Task.Run(Poller.Poll));
+                }
+                catch (Exception ex)
+                {
+                    Log.Write($"Abfrage fehlgeschlagen: {ex}");
+                }
+            }
+            while (pollAgain);
         }
         finally
         {
@@ -140,8 +154,9 @@ sealed class TrayApp : ApplicationContext
 
         var seen = new HashSet<string>();
         withoutBattery = [];
-        foreach (var reading in result.Readings)
+        foreach (var measured in result.Readings)
         {
+            var reading = slots.TryGetValue(measured.Id, out var shown) ? measured.Steadied(shown.Reading) : measured;
             if (reading.Percent is null)
             {
                 if (slots.TryGetValue(reading.Id, out var known))
@@ -224,6 +239,8 @@ sealed class TrayApp : ApplicationContext
                 {
                     Updated = s.MeasuredAt,
                     StaleNote = "noch keine neue Messung",
+                    WarnedLow = s.WarnedLow,
+                    WarnedCritical = s.WarnedCritical,
                 };
                 slots[s.Id] = slot;
                 Draw(slot);
@@ -236,24 +253,21 @@ sealed class TrayApp : ApplicationContext
         }
     }
 
-    void SaveSlots()
+    /// <summary>Speichert neue Werte sofort. Hat sich nur die Messzeit geändert, reicht alle 15 Minuten und beim Beenden.</summary>
+    void SaveSlots(bool force = false)
     {
-        var state = JsonSerializer.Serialize(slots.Values
+        var readings = slots.Values
             .Where(s => s.Reading.Percent is not null)
-            .Select(s => new SavedReading(s.Reading.Id, s.Reading.Name, s.Reading.Source, s.Reading.Percent!.Value, s.Reading.State, s.Updated, s.Reading.Kind))
-            .OrderBy(s => s.Id));
-        if (state == savedState)
+            .Select(s => new SavedReading(s.Reading.Id, s.Reading.Name, s.Reading.Source, s.Reading.Percent!.Value, s.Reading.State, s.Updated, s.Reading.Kind,
+                s.WarnedLow, s.WarnedCritical))
+            .OrderBy(s => s.Id).ToList();
+        var state = JsonSerializer.Serialize(readings);
+        var values = JsonSerializer.Serialize(readings.Select(r => r with { MeasuredAt = default }));
+        bool due = force || values != savedValues || Environment.TickCount64 - savedAt >= SaveInterval.TotalMilliseconds;
+        if (!due || state == savedState)
             return;
-        try
-        {
-            Directory.CreateDirectory(Settings.Folder);
-            File.WriteAllText(StateFile, state);
-            savedState = state;
-        }
-        catch (IOException ex)
-        {
-            Log.Write($"Letzte Werte nicht speicherbar: {ex.Message}");
-        }
+        if (DataFile.TryWrite(StateFile, state))
+            (savedState, savedValues, savedAt) = (state, values, Environment.TickCount64);
     }
 
     string Describe(Slot slot)
@@ -262,10 +276,13 @@ sealed class TrayApp : ApplicationContext
         string state = reading.StateText.Length > 0 ? $", {reading.StateText}" : "";
         string remaining = RemainingText(slot) is { } text ? $"\n{text}" : "";
         string status = slot.StaleNote is null
-            ? $"Stand {slot.Updated:HH:mm}"
-            : $"{slot.StaleNote}, zuletzt {slot.Updated:HH:mm}";
+            ? $"Stand {TimeText(slot.Updated)}"
+            : $"{slot.StaleNote}, zuletzt {TimeText(slot.Updated)}";
         return $"{reading.Name}\n{reading.Percent} %{state}{remaining}\n{status}";
     }
+
+    /// <summary>Uhrzeit, bei Werten von früheren Tagen mit Datum.</summary>
+    static string TimeText(DateTime at) => at.ToString(at.Date == DateTime.Today ? "HH:mm" : "dd.MM. HH:mm");
 
     /// <summary>Geschätzte Restlaufzeit bei laufendem PC; nur beim Entladen. Bis genug Verlauf da ist, sagt sie das.</summary>
     string? RemainingText(Slot slot)
@@ -385,6 +402,7 @@ sealed class TrayApp : ApplicationContext
         listenerTimer.Stop();
         history.Tick();
         history.Save();
+        SaveSlots(force: true);
         SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         foreach (var slot in slots.Values)
         {

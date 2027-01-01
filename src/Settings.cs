@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Security;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Win32;
 
@@ -27,14 +28,43 @@ sealed class Settings
         catch (Exception ex)
         {
             Log.Write($"Einstellungen nicht lesbar: {ex.Message}");
-            return new();
+            // Nicht als ersten Start behandeln, sonst ginge ein abgeschalteter Autostart wieder an.
+            return new() { FirstRunDone = true };
         }
     }
 
-    public void Save()
+    public void Save() =>
+        DataFile.TryWrite(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+}
+
+/// <summary>Schreibt Datendateien so, dass ein Absturz mittendrin die alte Fassung heil lässt.</summary>
+static class DataFile
+{
+    static readonly Lock writing = new();
+
+    /// <summary>Schreibt erst eine Nebendatei und tauscht sie dann aus. Fehler landen im Protokoll.</summary>
+    public static bool TryWrite(string path, string text)
     {
-        Directory.CreateDirectory(Folder);
-        File.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+        try
+        {
+            lock (writing)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                string temp = path + ".tmp";
+                using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    stream.Write(Encoding.UTF8.GetBytes(text));
+                    stream.Flush(flushToDisk: true);
+                }
+                File.Move(temp, path, overwrite: true);
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Write($"{Path.GetFileName(path)} nicht speicherbar: {ex.Message}");
+            return false;
+        }
     }
 }
 
@@ -135,21 +165,26 @@ static class Log
 {
     static readonly string FilePath = Path.Combine(Settings.Folder, "juice.log");
     const long MaxBytes = 256 * 1024;
+    static readonly Lock writing = new();
 
     public static void Write(string message)
     {
         try
         {
-            Directory.CreateDirectory(Settings.Folder);
-            var info = new FileInfo(FilePath);
-            if (info.Exists && info.Length > MaxBytes)
+            // Mehrere Threads protokollieren; ohne Sperre gingen gleichzeitige Zeilen verloren.
+            lock (writing)
             {
-                var lines = File.ReadAllLines(FilePath);
-                File.WriteAllLines(FilePath, lines[(lines.Length / 2)..]);
+                Directory.CreateDirectory(Settings.Folder);
+                var info = new FileInfo(FilePath);
+                if (info.Exists && info.Length > MaxBytes)
+                {
+                    var lines = File.ReadAllLines(FilePath);
+                    File.WriteAllLines(FilePath, lines[(lines.Length / 2)..]);
+                }
+                File.AppendAllText(FilePath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {message}{Environment.NewLine}");
             }
-            File.AppendAllText(FilePath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {message}{Environment.NewLine}");
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Protokoll ist nur zur Fehlersuche da.
         }

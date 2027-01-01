@@ -18,6 +18,15 @@ sealed record DeviceReading(string Id, string Name, string Source, int? Percent,
         ChargeState.Full => "voll",
         _ => "",
     };
+
+    /// <summary>
+    /// Messwerte wackeln um einen Prozentpunkt. Beim Entladen bleibt deshalb der niedrigere Wert stehen,
+    /// bis das Gerät lädt oder mindestens zwei Punkte höher meldet.
+    /// </summary>
+    public DeviceReading Steadied(DeviceReading previous) =>
+        State == ChargeState.Discharging && previous.State == ChargeState.Discharging && Percent == previous.Percent + 1
+            ? this with { Percent = previous.Percent }
+            : this;
 }
 
 sealed record PollResult(List<DeviceReading> Readings, string? CorsairBlockedBy);

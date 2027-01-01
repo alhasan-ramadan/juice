@@ -13,6 +13,8 @@ sealed class BatteryHistory
     const int MinDrop = 2;
     const double MinHours = 1;
     const int MaxSamples = 100;
+    // So viele Stunden Laufzeit zählen für die Schätzung, damit sie der aktuellen Nutzung folgt.
+    const double WindowHours = 24;
     // Messwerte wackeln um einen Prozentpunkt (die M75 springt etwa zwischen 42 und 43 %). Erst ein Sprung
     // um so viele Punkte nach oben gilt als Aufladen und beginnt die Messung neu.
     const int ChargeJump = 5;
@@ -87,13 +89,18 @@ sealed class BatteryHistory
             dirty |= devices.Remove(id);
     }
 
-    /// <summary>Restlaufzeit bei laufendem PC, null solange zu wenig gemessen ist.</summary>
+    /// <summary>
+    /// Restlaufzeit bei laufendem PC, null solange zu wenig gemessen ist. Zählt etwa die letzten 24 Stunden
+    /// Laufzeit; hat das Gerät darin kaum verloren, reicht die Messung so weit zurück wie nötig.
+    /// </summary>
     public TimeSpan? Remaining(string id, int percent)
     {
         if (!devices.TryGetValue(id, out var list) || list.Count < 2)
             return null;
-        int drop = list[0].Percent - list[^1].Percent;
-        double span = list[^1].Hours - list[0].Hours;
+        var last = list[^1];
+        var start = list.FindLast(s => last.Hours - s.Hours >= WindowHours && s.Percent - last.Percent >= MinDrop) ?? list[0];
+        int drop = start.Percent - last.Percent;
+        double span = last.Hours - start.Hours;
         if (drop < MinDrop || span < MinHours)
             return null;
         return TimeSpan.FromHours(percent * span / drop);
@@ -110,15 +117,7 @@ sealed class BatteryHistory
     {
         if (!dirty)
             return;
-        try
-        {
-            Directory.CreateDirectory(Settings.Folder);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(new Stored(hours, devices)));
+        if (DataFile.TryWrite(FilePath, JsonSerializer.Serialize(new Stored(hours, devices))))
             (dirty, savedHours) = (false, hours);
-        }
-        catch (IOException ex)
-        {
-            Log.Write($"Verlauf nicht speicherbar: {ex.Message}");
-        }
     }
 }

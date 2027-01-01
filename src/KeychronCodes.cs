@@ -57,21 +57,25 @@ static partial class KeychronCodes
     /// <summary>Startet Lese-Threads für neu verbundene Keychron-Bluetooth-Tastaturen.</summary>
     public static void Refresh()
     {
-        foreach (var path in Native.HidInterfacePaths())
+        // Zwei Timer rufen das auf; ohne Sperre könnte dieselbe Tastatur zwei Lese-Threads bekommen.
+        lock (listeners)
         {
-            // Bluetooth-HID (Dienst 0x1124) mit Keychron-Hersteller-ID 0x3434.
-            if (!path.Contains("{00001124-0000-1000-8000-00805f9b34fb}_vid&00023434", StringComparison.OrdinalIgnoreCase))
-                continue;
-            if (listeners.TryGetValue(path, out var running) && running.IsAlive)
-                continue;
-            if (Native.HidCaps(path) is not { UsagePage: ConsumerPage, Usage: ConsumerControl } caps)
-                continue;
-            if (AddressOf(path) is not { } address)
-                continue;
+            foreach (var path in Native.HidInterfacePaths())
+            {
+                // Bluetooth-HID (Dienst 0x1124) mit Keychron-Hersteller-ID 0x3434.
+                if (!path.Contains("{00001124-0000-1000-8000-00805f9b34fb}_vid&00023434", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (listeners.TryGetValue(path, out var running) && running.IsAlive)
+                    continue;
+                if (Native.HidCaps(path) is not { UsagePage: ConsumerPage, Usage: ConsumerControl } caps)
+                    continue;
+                if (AddressOf(path) is not { } address)
+                    continue;
 
-            var thread = new Thread(() => Listen(path, address, caps.InputReportByteLength)) { IsBackground = true, Name = "Keychron " + address };
-            listeners[path] = thread;
-            thread.Start();
+                var thread = new Thread(() => Listen(path, address, caps.InputReportByteLength)) { IsBackground = true, Name = "Keychron " + address };
+                listeners[path] = thread;
+                thread.Start();
+            }
         }
     }
 
@@ -100,6 +104,11 @@ static partial class KeychronCodes
         {
             // Verbindung getrennt; Refresh startet beim nächsten Verbinden neu.
         }
+        catch (Exception ex)
+        {
+            // Ein Fehler in einem Lese-Thread würde sonst das ganze Programm beenden.
+            Log.Write($"Keychron {address}: {ex.GetType().Name}: {ex.Message}");
+        }
         finally
         {
             HidD_FreePreparsedData(preparsed);
@@ -114,15 +123,7 @@ static partial class KeychronCodes
         values[address] = value;
         Log.Write($"Keychron {address}: {value.Percent} %{(value.Charging ? " (lädt)" : "")}");
         Changed?.Invoke();
-        try
-        {
-            Directory.CreateDirectory(Settings.Folder);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(values.ToDictionary(p => p.Key, p => p.Value)));
-        }
-        catch (IOException)
-        {
-            // Nur der Merker für den nächsten Start.
-        }
+        DataFile.TryWrite(FilePath, JsonSerializer.Serialize(values.ToDictionary(p => p.Key, p => p.Value)));
     }
 
     static ConcurrentDictionary<string, Value> Load()

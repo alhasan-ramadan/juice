@@ -26,14 +26,15 @@ Neue Symbole legt Windows zuerst in den Überlauf (^ neben der Uhr). Damit sie i
 | Symbol oben | Geräteart: Maus, Tastatur, Kopfhörer, Gamepad, Punkt = sonstiges Gerät |
 | weiße Zahl | Akkustand in Prozent |
 | rote Zahl | 20 % oder weniger |
-| grüne Zahl mit Balken | lädt oder voll |
+| grüne Zahl | lädt oder voll |
 | graue Zahl | veraltet: pausiert oder Gerät nicht verbunden |
 
-- Maus über das Symbol: Gerät, Zustand, geschätzte Restlaufzeit und Uhrzeit der letzten Messung.
-- Restlaufzeit: geschätzt aus dem bisherigen Verlauf, sobald ein Gerät 2 Prozentpunkte über mindestens eine Stunde verloren hat; bis dahin steht dort „Restlaufzeit wird noch gemessen“. Gezählt wird nur Zeit, in der der PC läuft. Kleines Wackeln um einen Punkt nach oben wird ignoriert, erst Laden (oder 5 Punkte mehr) beginnt die Messung neu. Die Schätzung wertet nur ohnehin gemessene Werte aus und kostet keine zusätzliche Abfrage.
+- Maus über das Symbol: Gerät, Zustand, geschätzte Restlaufzeit und Uhrzeit der letzten Messung, bei Werten von früheren Tagen mit Datum.
+- Restlaufzeit: geschätzt aus etwa den letzten 24 Stunden Laufzeit (bei sehr sparsamen Geräten entsprechend länger), sobald ein Gerät 2 Prozentpunkte über mindestens eine Stunde verloren hat; bis dahin steht dort „Restlaufzeit wird noch gemessen“. Gezählt wird nur Zeit, in der der PC läuft. Kleines Wackeln um einen Punkt nach oben wird ignoriert, erst Laden (oder 5 Punkte mehr) beginnt die Messung neu. Die Schätzung wertet nur ohnehin gemessene Werte aus und kostet keine zusätzliche Abfrage.
 - Linksklick: sofort aktualisieren.
 - Rechtsklick: Menü mit allen Geräten. Ein Klick auf ein Gerät blendet sein Symbol ein oder aus. Außerdem „Jetzt aktualisieren“, „Mit Windows starten“ und „Beenden“.
-- Das Tool aktualisiert alle 2 Minuten. Bei 20 % und bei 10 % kommt je einmal ein Windows-Hinweis. Nach dem Aufladen ist die Warnung wieder scharf.
+- Das Tool aktualisiert alle 2 Minuten. Bei 20 % und bei 10 % kommt je einmal ein Windows-Hinweis. Nach dem Aufladen ist die Warnung wieder scharf, ein Neustart allein wiederholt sie nicht.
+- Meldet ein Gerät beim Entladen abwechselnd zwei benachbarte Werte, zeigt das Tool den niedrigeren.
 
 ## iCUE und SignalRGB
 
@@ -56,7 +57,7 @@ Neue Corsair-Geräte bekommen ihren Namen über die Tabelle `KnownDevices` in `s
 
 - Einstellungen und Protokoll: `%LOCALAPPDATA%\Juice\`
   - `settings.json`: ausgeblendete Geräte
-  - `letzte-werte.json`: letzter Stand jedes Geräts, damit es nach einem Neustart gleich (grau) da ist
+  - `letzte-werte.json`: letzter Stand jedes Geräts, damit es nach einem Neustart gleich (grau) da ist, und ob schon gewarnt wurde
   - `corsair-geraete.json`: welches Corsair-Gerät auf welchem Empfänger-Platz sitzt (für den Namen)
   - `keychron-akku.json`: letzter Akku-Code der Keychron
   - `verlauf.json`: Akkustände und Laufzeit für die Restlaufzeit, höchstens 100 Werte pro Gerät
@@ -106,6 +107,8 @@ Binärdateien liegen nicht im Repo. Lokal gehören sie nach `firmware/bin/`, `fi
 .\firmware\via-belegung.ps1 -Sichern .\firmware\sicherung\belegung-vor-flash.json
 .\firmware\flash-k8pro.ps1 -Firmware .\firmware\bin\keychron_k8_pro_iso_rgb_akku.bin -Sicherung .\firmware\sicherung\firmware-vorher.bin
 ```
+
+`-Sicherung` überschreibt nie eine vorhandene Datei: Gibt es sie schon oder klappt das Auslesen nicht, bricht das Skript vor dem Flashen ab. Bei späteren Flash-Vorgängen `-Sicherung` weglassen oder einen neuen Namen angeben.
 
 Das Flash-Skript wartet auf den Flash-Modus: Kabel dran, Schalter auf Off, Esc halten, Schalter auf Cable. Es nutzt `firmware\tools\dfu-util.exe` (aus QMK MSYS kopieren) und braucht den WinUSB-Treiber für USB 0483:DF11, den QMK MSYS oder QMK Toolbox einrichten. Eine neue QMK-Firmware setzt die VIA-Belegung auf den Standard zurück. `via-belegung.ps1 -Zurueck … [-NurLicht]` schreibt sie wieder.
 

@@ -12,5 +12,10 @@ dotnet publish (Join-Path $root 'Juice.csproj') -c Release -r win-x64 --self-con
     -p:PublishSingleFile=true -p:DebugType=none -o (Join-Path $root 'dist')
 if ($LASTEXITCODE -ne 0) { throw "Build fehlgeschlagen ($LASTEXITCODE)" }
 
-if ($running.Count) { Start-Process $exe }
+if ($running.Count) {
+    # Über die Autostart-Aufgabe starten: Als Kind dieses Terminals würde JUICE mit dem Tab beendet.
+    $task = Get-ScheduledTask -TaskName Juice -ErrorAction SilentlyContinue |
+        Where-Object { $_.State -ne 'Disabled' -and $_.Actions.Execute -eq $exe }
+    if ($task) { $task | Start-ScheduledTask } else { Start-Process $exe }
+}
 Write-Host "Fertig: $exe"
