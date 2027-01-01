@@ -9,9 +9,10 @@ namespace Juice;
 /// <summary>Einstellungen in %LOCALAPPDATA%\Juice\settings.json.</summary>
 sealed class Settings
 {
-    public static readonly string Folder =
+    /// <summary>Datenordner. Nur die Tests setzen ihn um, bevor etwas geladen wird.</summary>
+    public static string Folder { get; set; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Juice");
-    static readonly string FilePath = Path.Combine(Folder, "settings.json");
+    static string FilePath => Path.Combine(Folder, "settings.json");
 
     /// <summary>Geräte-IDs, deren Symbol ausgeblendet ist.</summary>
     public HashSet<string> Hidden { get; set; } = [];

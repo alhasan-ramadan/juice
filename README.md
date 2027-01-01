@@ -15,7 +15,11 @@ Inoffizielles Projekt, nicht verbunden mit Corsair oder Keychron.
 
 ## Starten
 
-Einmal bauen (siehe unten), dann `dist\Juice.exe` doppelklicken. Beim ersten Start schaltet sich der Autostart ein, das Tool startet danach mit Windows. Im Menü lässt sich das wieder abschalten.
+1. `Juice.exe` vom [neuesten Release](https://github.com/alhasan-ramadan/juice/releases/latest) laden und in einen festen Ordner legen, denn der Autostart merkt sich den Pfad.
+2. Falls noch nicht vorhanden, die [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0) installieren.
+3. `Juice.exe` doppelklicken. Die Datei ist nicht signiert, deshalb kann Windows beim ersten Start warnen. Die SHA-256-Prüfsumme liegt als `Juice.exe.sha256` beim Release.
+
+Wer lieber selbst baut (siehe unten), startet `dist\Juice.exe`. Beim ersten Start schaltet sich der Autostart ein, das Tool startet danach mit Windows. Im Menü lässt sich das wieder abschalten.
 
 Neue Symbole legt Windows zuerst in den Überlauf (^ neben der Uhr). Damit sie immer sichtbar sind, zieh sie in die Taskleiste oder schalte sie unter Einstellungen › Personalisierung › Taskleiste › Andere Taskleistensymbole ein.
 
@@ -49,7 +53,9 @@ Wird iCUE hart beendet (etwa im Task-Manager), meldet die Maus danach weiter den
 .\dist\Juice.exe --dump | Out-Host
 ```
 
-`build.ps1` braucht nur das installierte .NET-10-SDK und lädt nichts herunter. `--dump` fragt einmal ab und gibt die Werte in der Konsole aus, `--listen` lauscht drei Minuten auf Akku-Codes der Keychron.
+`build.ps1` braucht nur das installierte .NET-10-SDK und lädt nichts herunter. Die Tests laufen mit `dotnet run --project tests` und laden dafür beim ersten Mal xUnit von NuGet. `--dump` fragt einmal ab und gibt die Werte in der Konsole aus, `--listen` lauscht drei Minuten auf Akku-Codes der Keychron.
+
+GitHub baut und testet jeden Pull Request und jeden Push auf `main`. Für ein Release die `<Version>` in `Juice.csproj` erhöhen und den passenden Tag pushen, zum Beispiel `v0.4.0`; GitHub testet, baut und veröffentlicht dann die `Juice.exe`.
 
 Neue Corsair-Geräte bekommen ihren Namen über die Tabelle `KnownDevices` in `src/CorsairBragi.cs`. Unbekannte erscheinen als „Corsair-Gerät“ mit Produkt-ID.
 
@@ -116,7 +122,7 @@ Das Flash-Skript wartet auf den Flash-Modus: Kabel dran, Schalter auf Off, Esc h
 
 ## Technik
 
-- C# / .NET 10 / WinForms, nur Windows-Bordmittel (`hid.dll`, `cfgmgr32.dll`), keine NuGet-Pakete.
+- C# / .NET 10 / WinForms, nur Windows-Bordmittel (`hid.dll`, `cfgmgr32.dll`), keine NuGet-Pakete (nur die Tests nutzen xUnit).
 - Corsair: Der Empfänger meldet über HID (Usage-Page `0xFF42`) per Eigenschaft `0x36` eine Bitmaske der verbundenen Funkgeräte. Pro Gerät liest das Tool `0x12` (Produkt-ID), `0x0F` (Akku, 0 bis 1000) und `0x10` (1 lädt, 2 entlädt, 3 voll). Paketaufbau wie in [OpenLinkHub](https://github.com/jurkovic-nikola/OpenLinkHub) und im Corsair-Plugin von SignalRGB.
 - Bluetooth: Akkustand aus der Geräteeigenschaft `{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2`, Verbindung aus `{83DA6326-97A6-4088-9453-A1923F573B29} 15`.
 

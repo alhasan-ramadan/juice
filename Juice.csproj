@@ -12,9 +12,15 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <AssemblyName>Juice</AssemblyName>
     <RootNamespace>Juice</RootNamespace>
-    <Version>0.3.1</Version>
+    <Version>0.4.0</Version>
     <Product>JUICE</Product>
     <Description>JUICE – Just a Unified Indicator for Charge &amp; Energy. Akkustand kabelloser Geräte in der Taskleiste.</Description>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Die Tests sind ein eigenes Projekt und gehören nicht ins Programm. -->
+    <Compile Remove="tests/**" />
+    <InternalsVisibleTo Include="Juice.Tests" />
+  </ItemGroup>
 
 </Project>
