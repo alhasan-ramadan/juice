@@ -9,9 +9,6 @@ namespace Juice;
 /// </summary>
 sealed class TrayApp : ApplicationContext
 {
-    const int LowThreshold = 20;
-    const int CriticalThreshold = 10;
-    const int RearmAbove = 25;
     static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
     // Nach einer Gerätemeldung kurz warten, weil Windows meist mehrere schickt, und später noch einmal
     // nachsehen, falls das Gerät beim ersten Mal noch nicht bereit war.
@@ -45,8 +42,7 @@ sealed class TrayApp : ApplicationContext
         public DateTime Updated { get; set; } = DateTime.Now;
         public string? StaleNote { get; set; }
         public string? RenderedKey { get; set; }
-        public bool WarnedLow { get; set; }
-        public bool WarnedCritical { get; set; }
+        public BatteryWarning Warning { get; init; } = new();
     }
 
     public TrayApp()
@@ -227,7 +223,7 @@ sealed class TrayApp : ApplicationContext
         var reading = slot.Reading;
         var tone = slot.StaleNote is not null ? IconTone.Stale
             : reading.State is ChargeState.Charging or ChargeState.Full ? IconTone.Charging
-            : reading.Percent <= LowThreshold ? IconTone.Low
+            : reading.Percent <= BatteryWarning.LowThreshold ? IconTone.Low
             : IconTone.Normal;
 
         // Symbol nur neu zeichnen, wenn sich Zahl oder Farbe geändert hat.
@@ -256,8 +252,7 @@ sealed class TrayApp : ApplicationContext
                 {
                     Updated = s.MeasuredAt,
                     StaleNote = "noch keine neue Messung",
-                    WarnedLow = s.WarnedLow,
-                    WarnedCritical = s.WarnedCritical,
+                    Warning = new BatteryWarning(s.WarnedLow, s.WarnedCritical),
                 };
                 slots[s.Id] = slot;
                 Draw(slot);
@@ -276,7 +271,7 @@ sealed class TrayApp : ApplicationContext
         var readings = slots.Values
             .Where(s => s.Reading.Percent is not null)
             .Select(s => new SavedReading(s.Reading.Id, s.Reading.Name, s.Reading.Source, s.Reading.Percent!.Value, s.Reading.State, s.Updated, s.Reading.Kind,
-                s.WarnedLow, s.WarnedCritical))
+                s.Warning.WarnedLow, s.Warning.WarnedCritical))
             .OrderBy(s => s.Id).ToList();
         var state = JsonSerializer.Serialize(readings);
         var values = JsonSerializer.Serialize(readings.Select(r => r with { MeasuredAt = default }));
@@ -327,21 +322,14 @@ sealed class TrayApp : ApplicationContext
         if (reading.Percent is not int percent)
             return;
 
-        bool charging = reading.State is ChargeState.Charging or ChargeState.Full;
-        if (charging || percent > RearmAbove)
-            slot.WarnedLow = slot.WarnedCritical = false;
-        if (charging)
-            return;
-
-        if (percent <= CriticalThreshold && !slot.WarnedCritical)
+        switch (slot.Warning.Check(percent, reading.State))
         {
-            slot.WarnedCritical = slot.WarnedLow = true;
-            Notify(slot, $"{reading.Name}: nur noch {percent} %", "Bitte bald aufladen.", ToolTipIcon.Warning);
-        }
-        else if (percent <= LowThreshold && !slot.WarnedLow)
-        {
-            slot.WarnedLow = true;
-            Notify(slot, $"{reading.Name}: Akku bei {percent} %", "Der Akku wird schwach.", ToolTipIcon.Info);
+            case WarningLevel.Critical:
+                Notify(slot, $"{reading.Name}: nur noch {percent} %", "Bitte bald aufladen.", ToolTipIcon.Warning);
+                break;
+            case WarningLevel.Low:
+                Notify(slot, $"{reading.Name}: Akku bei {percent} %", "Der Akku wird schwach.", ToolTipIcon.Info);
+                break;
         }
     }
 
