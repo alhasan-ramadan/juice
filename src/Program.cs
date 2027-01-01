@@ -7,6 +7,20 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        // Nach einem Update gestartet: erst die alte Version zu Ende kommen lassen.
+        if (args is ["--updated", var previous])
+        {
+            Updater.WaitForPrevious(previous);
+            args = [];
+        }
+        if (args is ["--version"] or ["--update"])
+        {
+            using var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
+            if (args[0] == "--update")
+                return Updater.RunCommand(output);
+            output.WriteLine(Updater.Current);
+            return 0;
+        }
         if (args.Contains("--dump"))
             return Dump();
         if (args.Contains("--listen"))
@@ -23,6 +37,7 @@ static class Program
         ApplicationConfiguration.Initialize();
         Application.ThreadException += (_, e) => Log.Write($"Fehler: {e.Exception}");
         Log.Write($"Start {Environment.ProcessPath}");
+        Updater.CleanUp();
         Application.Run(new TrayApp());
         return 0;
     }

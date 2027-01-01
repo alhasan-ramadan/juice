@@ -40,6 +40,10 @@ Neue Symbole legt Windows zuerst in den Überlauf (^ neben der Uhr). Damit sie i
 - Das Tool fragt die Akkustände alle 5 Minuten ab. Wird ein USB- oder Bluetooth-Eingabegerät verbunden oder getrennt, meldet Windows das, und das Tool aktualisiert nach etwa einer Sekunde. Bei 20 % und bei 10 % kommt je einmal ein Windows-Hinweis. Nach dem Aufladen ist die Warnung wieder scharf, ein Neustart allein wiederholt sie nicht.
 - Meldet ein Gerät beim Entladen abwechselnd zwei benachbarte Werte, zeigt das Tool den niedrigeren.
 
+## Updates
+
+Gibt es eine neue Version, meldet JUICE das einmal. Installiert wird sie erst, wenn du im Menü auf „Version … installieren“ klickst: JUICE lädt sie vom GitHub-Release, prüft die Prüfsumme und ob sie startet, tauscht die `Juice.exe` aus und startet neu. Geht etwas schief, bleibt die alte Version. Abschalten lässt sich das Nachsehen im Menü mit „Neue Versionen melden“. `Juice.exe --update` installiert die neueste Version von der Kommandozeile aus.
+
 ## iCUE und SignalRGB
 
 Solange iCUE oder die SignalRGB-App läuft, fragt das Tool Corsair-Geräte nicht selbst ab, damit sich die Programme nicht in die Quere kommen. Stattdessen liest es die Meldungen mit, die die Maus bei jeder Akkuänderung von selbst schickt. Diese Schnittstelle sendet nur, Mitlesen stört also niemanden. Bis die erste Meldung kommt, zeigt das Symbol den letzten bekannten Wert in Grau. Der SignalRGB-Hintergrunddienst allein stört nicht.
@@ -62,7 +66,7 @@ Neue Corsair-Geräte bekommen ihren Namen über die Tabelle `KnownDevices` in `s
 ## Dateien
 
 - Einstellungen und Protokoll: `%LOCALAPPDATA%\Juice\`
-  - `settings.json`: ausgeblendete Geräte
+  - `settings.json`: ausgeblendete Geräte und Stand der Update-Suche
   - `letzte-werte.json`: letzter Stand jedes Geräts, damit es nach einem Neustart gleich (grau) da ist, und ob schon gewarnt wurde
   - `corsair-geraete.json`: welches Corsair-Gerät auf welchem Empfänger-Platz sitzt (für den Namen)
   - `keychron-akku.json`: letzter Akku-Code der Keychron
@@ -72,7 +76,7 @@ Neue Corsair-Geräte bekommen ihren Namen über die Tabelle `KnownDevices` in `s
 
 ## Im Hintergrund
 
-Das Tool ist ein normales Programm ohne Fenster: `Juice.exe`. Im Task-Manager steht es unter „Details“ als `Juice.exe`. Unter „Autostart-Apps“ taucht es nicht auf, weil es über die Aufgabenplanung startet; abschalten lässt es sich im eigenen Menü oder in der Aufgabenplanung. Es läuft mit deinen normalen Benutzerrechten, braucht keinen Dienst und keinen Treiber und sendet nichts ins Netz.
+Das Tool ist ein normales Programm ohne Fenster: `Juice.exe`. Im Task-Manager steht es unter „Details“ als `Juice.exe`. Unter „Autostart-Apps“ taucht es nicht auf, weil es über die Aufgabenplanung startet; abschalten lässt es sich im eigenen Menü oder in der Aufgabenplanung. Es läuft mit deinen normalen Benutzerrechten und braucht keinen Dienst und keinen Treiber. Ins Netz geht es nur, um höchstens einmal am Tag bei GitHub nach einer neuen Version zu sehen (siehe Updates).
 
 Typischer Verbrauch: rund 5 MB eigener Speicher (Task-Manager, Spalte „Arbeitsspeicher“), unter 1 % CPU. Dazu kommen Bibliotheken von Windows und .NET, die sich alle Programme teilen. Lese-Threads warten blockierend auf Meldungen der Geräte und kosten in der Zeit keine Rechenzeit.
 

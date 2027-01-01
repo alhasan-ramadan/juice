@@ -20,6 +20,13 @@ sealed class Settings
     /// <summary>Beim ersten Start wird der Autostart einmal eingeschaltet.</summary>
     public bool FirstRunDone { get; set; }
 
+    /// <summary>Einmal am Tag bei GitHub nachsehen, ob es eine neue Version gibt.</summary>
+    public bool CheckForUpdates { get; set; } = true;
+    public DateTime LastUpdateCheck { get; set; }
+    /// <summary>Neueste bekannte Version und die, für die schon eine Meldung kam.</summary>
+    public string? LatestVersion { get; set; }
+    public string? AnnouncedVersion { get; set; }
+
     public static Settings Load()
     {
         try
