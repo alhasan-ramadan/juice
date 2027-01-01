@@ -57,7 +57,7 @@ static partial class KeychronCodes
     /// <summary>Startet Lese-Threads für neu verbundene Keychron-Bluetooth-Tastaturen.</summary>
     public static void Refresh()
     {
-        // Zwei Timer rufen das auf; ohne Sperre könnte dieselbe Tastatur zwei Lese-Threads bekommen.
+        // Ohne Sperre könnte dieselbe Tastatur bei gleichzeitigen Aufrufen zwei Lese-Threads bekommen.
         lock (listeners)
         {
             foreach (var path in Native.HidInterfacePaths())

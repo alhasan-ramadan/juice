@@ -21,7 +21,7 @@ static class Native
 
     public const uint DevPropTypeBoolean = 0x11;
 
-    static Guid hidInterface = new("4d1e55b2-f16f-11cf-88cb-001111000030");
+    public static readonly Guid HidInterface = new("4d1e55b2-f16f-11cf-88cb-001111000030");
 
     [StructLayout(LayoutKind.Sequential)]
     public struct HidpCaps
@@ -89,6 +89,7 @@ static class Native
     /// <summary>Pfade aller angeschlossenen HID-Schnittstellen.</summary>
     public static List<string> HidInterfacePaths()
     {
+        var hidInterface = HidInterface;
         if (CM_Get_Device_Interface_List_SizeW(out int length, ref hidInterface, null, CmGetDeviceInterfaceListPresent) != CrSuccess || length <= 1)
             return [];
         var buffer = new char[length];

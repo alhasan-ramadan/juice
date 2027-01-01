@@ -33,7 +33,7 @@ Neue Symbole legt Windows zuerst in den Überlauf (^ neben der Uhr). Damit sie i
 - Restlaufzeit: geschätzt aus etwa den letzten 24 Stunden Laufzeit (bei sehr sparsamen Geräten entsprechend länger), sobald ein Gerät 2 Prozentpunkte über mindestens eine Stunde verloren hat; bis dahin steht dort „Restlaufzeit wird noch gemessen“. Gezählt wird nur Zeit, in der der PC läuft. Kleines Wackeln um einen Punkt nach oben wird ignoriert, erst Laden (oder 5 Punkte mehr) beginnt die Messung neu. Die Schätzung wertet nur ohnehin gemessene Werte aus und kostet keine zusätzliche Abfrage.
 - Linksklick: sofort aktualisieren.
 - Rechtsklick: Menü mit allen Geräten. Ein Klick auf ein Gerät blendet sein Symbol ein oder aus. Außerdem „Jetzt aktualisieren“, „Mit Windows starten“ und „Beenden“.
-- Das Tool aktualisiert alle 2 Minuten. Bei 20 % und bei 10 % kommt je einmal ein Windows-Hinweis. Nach dem Aufladen ist die Warnung wieder scharf, ein Neustart allein wiederholt sie nicht.
+- Das Tool fragt die Akkustände alle 5 Minuten ab. Wird ein USB- oder Bluetooth-Eingabegerät verbunden oder getrennt, meldet Windows das, und das Tool aktualisiert nach etwa einer Sekunde. Bei 20 % und bei 10 % kommt je einmal ein Windows-Hinweis. Nach dem Aufladen ist die Warnung wieder scharf, ein Neustart allein wiederholt sie nicht.
 - Meldet ein Gerät beim Entladen abwechselnd zwei benachbarte Werte, zeigt das Tool den niedrigeren.
 
 ## iCUE und SignalRGB

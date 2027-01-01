@@ -88,7 +88,7 @@ static class CorsairBragi
     /// <summary>Startet Lese-Threads für neu angeschlossene Melde-Schnittstellen.</summary>
     public static void RefreshListeners()
     {
-        // Zwei Timer rufen das auf; ohne Sperre könnte dieselbe Schnittstelle zwei Lese-Threads bekommen.
+        // Ohne Sperre könnte dieselbe Schnittstelle bei gleichzeitigen Aufrufen zwei Lese-Threads bekommen.
         lock (listeners)
         {
             foreach (var (path, caps) in Interfaces(NotifyUsage))

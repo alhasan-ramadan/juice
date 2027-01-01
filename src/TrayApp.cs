@@ -12,14 +12,18 @@ sealed class TrayApp : ApplicationContext
     const int LowThreshold = 20;
     const int CriticalThreshold = 10;
     const int RearmAbove = 25;
-    static readonly TimeSpan Interval = TimeSpan.FromMinutes(2);
+    static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
+    // Nach einer Gerätemeldung kurz warten, weil Windows meist mehrere schickt, und später noch einmal
+    // nachsehen, falls das Gerät beim ersten Mal noch nicht bereit war.
+    const int DeviceDelay = 1_000, DeviceRetryDelay = 5_000;
     static readonly TimeSpan SaveInterval = TimeSpan.FromMinutes(15);
 
     readonly Settings settings = Settings.Load();
     readonly BatteryHistory history = BatteryHistory.Load();
     readonly ContextMenuStrip menu = new();
     readonly System.Windows.Forms.Timer timer = new() { Interval = (int)Interval.TotalMilliseconds };
-    readonly System.Windows.Forms.Timer listenerTimer = new() { Interval = 15_000 };
+    readonly System.Windows.Forms.Timer deviceTimer = new();
+    readonly DeviceWatcher deviceWatcher;
     readonly NotifyIcon placeholder;
     readonly Dictionary<string, Slot> slots = [];
     List<DeviceReading> withoutBattery = [];
@@ -76,24 +80,22 @@ sealed class TrayApp : ApplicationContext
         };
         timer.Start();
 
-        // Keychron und Corsair melden sich von selbst: neue Werte sofort anzeigen und
-        // frisch verbundene Geräte nach Sekunden statt Minuten finden.
+        // Keychron und Corsair melden sich von selbst: neue Werte sofort anzeigen.
         var ui = SynchronizationContext.Current;
         KeychronCodes.Changed += () => ui?.Post(async _ => await RefreshAsync(), null);
         CorsairBragi.Changed += () => ui?.Post(async _ => await RefreshAsync(), null);
-        listenerTimer.Tick += (_, _) => Task.Run(() =>
+
+        // Neue und entfernte Geräte meldet Windows. Die Abfrage startet dann auch fehlende Lese-Threads.
+        deviceTimer.Tick += async (_, _) =>
         {
-            try
-            {
-                KeychronCodes.Refresh();
-                CorsairBragi.RefreshListeners();
-            }
-            catch (Exception ex)
-            {
-                Log.Write($"Lauscher: {ex.GetType().Name}: {ex.Message}");
-            }
-        });
-        listenerTimer.Start();
+            if (deviceTimer.Interval == DeviceDelay)
+                deviceTimer.Interval = DeviceRetryDelay;
+            else
+                deviceTimer.Stop();
+            await RefreshAsync();
+        };
+        deviceWatcher = new DeviceWatcher(() => ui?.Post(_ => RefreshSoon(), null));
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
 
         var firstPoll = new System.Windows.Forms.Timer { Interval = 300 };
         firstPoll.Tick += async (_, _) =>
@@ -113,6 +115,21 @@ sealed class TrayApp : ApplicationContext
                 await RefreshAsync();
         };
         return icon;
+    }
+
+    /// <summary>Nach einer Geräteänderung abfragen; weitere Meldungen schieben die Abfrage auf.</summary>
+    void RefreshSoon()
+    {
+        deviceTimer.Stop();
+        deviceTimer.Interval = DeviceDelay;
+        deviceTimer.Start();
+    }
+
+    void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
+    {
+        // Im Ruhezustand können Verbindungen abreißen, ohne dass Windows die Geräte neu meldet.
+        if (e.Mode == PowerModes.Resume)
+            RefreshSoon();
     }
 
     async Task RefreshAsync()
@@ -399,7 +416,9 @@ sealed class TrayApp : ApplicationContext
     protected override void ExitThreadCore()
     {
         timer.Stop();
-        listenerTimer.Stop();
+        deviceWatcher.Dispose();
+        deviceTimer.Stop();
+        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         history.Tick();
         history.Save();
         SaveSlots(force: true);
