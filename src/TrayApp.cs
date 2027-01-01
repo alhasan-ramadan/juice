@@ -27,7 +27,8 @@ sealed class TrayApp : ApplicationContext
     string? corsairBlockedBy;
     string savedState = "", savedValues = "";
     long savedAt;
-    bool polling, pollAgain;
+    bool polling, pollAgain, installing;
+    DateTime lastUpdateAttempt;
 
     static readonly string StateFile = Path.Combine(Settings.Folder, "letzte-werte.json");
 
@@ -73,6 +74,7 @@ sealed class TrayApp : ApplicationContext
         {
             history.Tick();
             await RefreshAsync();
+            await CheckForUpdateAsync();
         };
         timer.Start();
 
@@ -333,6 +335,74 @@ sealed class TrayApp : ApplicationContext
         }
     }
 
+    /// <summary>Höchstens einmal am Tag nachsehen; ohne Netz frühestens nach einer Stunde wieder.</summary>
+    async Task CheckForUpdateAsync()
+    {
+        var now = DateTime.Now;
+        if (!settings.CheckForUpdates || (now - settings.LastUpdateCheck).Duration() < Updater.CheckInterval
+            || (now - lastUpdateAttempt).Duration() < TimeSpan.FromHours(1))
+            return;
+        lastUpdateAttempt = now;
+        try
+        {
+            string version = (await Updater.LatestAsync()).Version.ToString();
+            (settings.LastUpdateCheck, settings.LatestVersion) = (now, version);
+            if (Updater.IsNewer(version) && settings.AnnouncedVersion != version)
+            {
+                settings.AnnouncedVersion = version;
+                Log.Write($"Neue Version {version}");
+                ShowBalloon($"JUICE {version} ist da", $"Zum Installieren: Rechtsklick auf JUICE › „Version {version} installieren“.", ToolTipIcon.Info);
+            }
+            settings.Save();
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Suche nach Updates: {ex.Message}");
+        }
+    }
+
+    /// <summary>Nur nach einem Klick: neue Version laden, austauschen und neu starten.</summary>
+    async Task InstallUpdateAsync()
+    {
+        if (installing)
+            return;
+        installing = true;
+        try
+        {
+            var release = await Updater.LatestAsync();
+            await Updater.InstallAsync(release);
+            Log.Write($"Version {release.Version} installiert");
+            Updater.StartNew();
+            ExitThread();
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Update fehlgeschlagen: {ex}");
+            ShowBalloon("Update fehlgeschlagen", $"{ex.Message} JUICE läuft unverändert weiter.", ToolTipIcon.Warning);
+        }
+        finally
+        {
+            installing = false;
+        }
+    }
+
+    void AddUpdateItems()
+    {
+        if (Updater.IsNewer(settings.LatestVersion))
+            menu.Items.Add(new ToolStripMenuItem(installing ? "Update wird installiert …" : $"Version {settings.LatestVersion} installieren",
+                null, async (_, _) => await InstallUpdateAsync()) { Enabled = !installing });
+        var check = new ToolStripMenuItem("Neue Versionen melden") { Checked = settings.CheckForUpdates };
+        check.Click += (_, _) =>
+        {
+            settings.CheckForUpdates = !settings.CheckForUpdates;
+            settings.Save();
+        };
+        menu.Items.Add(check);
+    }
+
+    void ShowBalloon(string title, string text, ToolTipIcon icon) =>
+        (slots.Values.FirstOrDefault(s => s.Icon.Visible)?.Icon ?? placeholder).ShowBalloonTip(10_000, title, text, icon);
+
     void Notify(Slot slot, string title, string text, ToolTipIcon icon)
     {
         // Die Meldung braucht ein sichtbares Symbol; ausgeblendete Geräte melden sich über ein anderes.
@@ -377,6 +447,7 @@ sealed class TrayApp : ApplicationContext
         var autostart = new ToolStripMenuItem("Mit Windows starten") { Checked = Autostart.IsEnabled };
         autostart.Click += (_, _) => Autostart.Set(!Autostart.IsEnabled);
         menu.Items.Add(autostart);
+        AddUpdateItems();
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Beenden", null, (_, _) => ExitThread());
     }
